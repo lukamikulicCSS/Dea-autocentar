@@ -13,7 +13,7 @@ export const DETAIL_COLUMNS =
   "id,slug,title,brand,model,variant,category,status,is_published,price_amount,currency,price_on_request,year,mileage_km,fuel_type,transmission,engine_displacement_cc,power_kw,body_type,exterior_color,drivetrain,doors,seats,description,equipment,stock_ref,public_vin,arrival_date,arrival_note,sold_at,seo_title,seo_description,is_featured,created_at,updated_at,vehicle_images(id,storage_path,width,height,alt_text,sort_order)";
 
 const SETTINGS_COLUMNS =
-  "business_name,street_address,city,postal_code,country_code,phone,email,open_24_7,opening_hours,instagram_url,facebook_url,viber_number,whatsapp_number,maps_url,latitude,longitude,hero_title,hero_subtitle,about_text,reserved_display,sold_display,default_currency";
+  "business_name,street_address,city,postal_code,country_code,phone,email,open_24_7,opening_hours,instagram_url,facebook_url,olx_url,viber_number,whatsapp_number,maps_url,latitude,longitude,hero_title,hero_subtitle,about_text,reserved_display,sold_display,default_currency";
 
 const FALLBACK_SETTINGS: SiteSettings = {
   business_name: "Auto Centar DEA",
@@ -27,6 +27,7 @@ const FALLBACK_SETTINGS: SiteSettings = {
   opening_hours: null,
   instagram_url: null,
   facebook_url: null,
+  olx_url: null,
   viber_number: null,
   whatsapp_number: null,
   maps_url: null,

@@ -21,6 +21,7 @@ function toValues(s: SiteSettings, notify: string[]): Record<string, string> {
     opening_hours: v(s.opening_hours),
     instagram_url: v(s.instagram_url),
     facebook_url: v(s.facebook_url),
+    olx_url: v(s.olx_url),
     maps_url: v(s.maps_url),
     viber_number: v(s.viber_number),
     whatsapp_number: v(s.whatsapp_number),
@@ -85,6 +86,7 @@ export function SettingsForm({ settings, notificationEmails }: { settings: SiteS
       <Group title="Društvene mreže i poruke" description="Gumbi se prikazuju samo za upisane kanale.">
         {input("instagram_url", "Instagram (poveznica)", { maxLength: 300, inputMode: "url", placeholder: "https://www.instagram.com/…" })}
         {input("facebook_url", "Facebook (poveznica)", { maxLength: 300, inputMode: "url", placeholder: "https://www.facebook.com/…" })}
+        {input("olx_url", "OLX trgovina (poveznica)", { maxLength: 300, inputMode: "url", placeholder: "https://olx.ba/shops/…" })}
         {input("viber_number", "Viber broj", { maxLength: 20, inputMode: "tel", placeholder: "+38761310330" }, "Ostavite prazno dok Viber nije aktivan.")}
         {input("whatsapp_number", "WhatsApp broj", { maxLength: 20, inputMode: "tel", placeholder: "+38761310330" }, "Ostavite prazno dok WhatsApp nije aktivan.")}
       </Group>

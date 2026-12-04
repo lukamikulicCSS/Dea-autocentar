@@ -6,7 +6,7 @@ import { LEGAL } from "@/lib/legal";
 import type { SiteSettings } from "@/lib/types";
 import { CookieSettingsButton } from "./consent/CookieSettingsButton";
 import { Logo } from "./Logo";
-import { FacebookIcon, InstagramIcon } from "./SocialIcons";
+import { FacebookIcon, InstagramIcon, OlxIcon } from "./SocialIcons";
 
 export function Footer({ settings }: { settings: SiteSettings }) {
   const address = fullAddress(settings);
@@ -33,6 +33,11 @@ export function Footer({ settings }: { settings: SiteSettings }) {
                 <FacebookIcon />
               </a>
             )}
+            {settings.olx_url && (
+              <a href={settings.olx_url} target="_blank" rel="noopener noreferrer" className="btn btn-sm btn-outline-dark size-11 px-0" aria-label="OLX trgovina" title="Naši oglasi na OLX.ba">
+                <OlxIcon />
+              </a>
+            )}
           </div>
         </div>
 
@@ -49,6 +54,7 @@ export function Footer({ settings }: { settings: SiteSettings }) {
               <li><Link className="hover:text-white" href="/prodana-vozila">Prodana vozila</Link></li>
             )}
             <li><Link className="hover:text-white" href="/o-nama">O nama</Link></li>
+            <li><Link className="hover:text-white" href="/kupovina-na-rate">Kupovina na rate</Link></li>
             <li><Link className="hover:text-white" href="/kontakt">Kontakt</Link></li>
           </ul>
         </nav>

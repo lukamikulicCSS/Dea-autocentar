@@ -44,6 +44,7 @@ const settingsSchema = z.object({
   opening_hours: text(300),
   instagram_url: url,
   facebook_url: url,
+  olx_url: url,
   maps_url: url,
   viber_number: intlPhone,
   whatsapp_number: intlPhone,

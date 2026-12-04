@@ -64,8 +64,10 @@ Migracije su u `supabase/migrations/` i **moraju se pokrenuti ovim redoslijedom*
 | 2 | `20261023100100_security.sql` | RLS politike, funkcija za upite s ograničenjem učestalosti |
 | 3 | `20261023100200_storage_and_settings.sql` | bucket za fotografije, storage politike, početne postavke salona |
 | 4 | `20261023100300_admin_functions.sql` | atomsko spremanje i kopiranje vozila |
+| 5 | `20261102100000_privacy_retention.sql` | rokovi čuvanja osobnih podataka |
+| 6 | `20261202100000_olx_url.sql` | poveznica na OLX trgovinu u postavkama salona |
 
-**Opcija A — SQL Editor (najjednostavnije):** u Dashboardu otvorite **SQL Editor → New query**, zalijepite cijeli sadržaj datoteke 1 i kliknite **Run**. Ponovite za datoteke 2, 3 i 4.
+**Opcija A — SQL Editor (najjednostavnije):** u Dashboardu otvorite **SQL Editor → New query**, zalijepite cijeli sadržaj datoteke 1 i kliknite **Run**. Ponovite redom za ostale datoteke.
 
 **Opcija B — Supabase CLI:**
 
