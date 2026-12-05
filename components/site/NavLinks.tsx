@@ -21,12 +21,20 @@ export function NavLinks() {
             <Link
               href={item.href}
               aria-current={active ? "page" : undefined}
-              className={`relative flex h-10 items-center rounded-sm px-3 text-[0.9375rem] font-medium transition-colors ${
+              className={`relative flex h-10 items-center whitespace-nowrap rounded-sm px-2.5 text-[0.9375rem] xl:px-3 font-medium transition-colors ${
                 active ? "text-white" : "text-fog hover:text-white"
               }`}
             >
-              {item.label}
-              {active && <span aria-hidden="true" className="absolute inset-x-3 -bottom-[13px] h-[3px] bg-red" />}
+              {"compact" in item ? (
+                <>
+                  {/* Kraći naziv između 1024 i 1280 px da sve stavke stanu u jedan red */}
+                  <span className="xl:hidden">{item.compact}</span>
+                  <span className="hidden xl:inline">{item.label}</span>
+                </>
+              ) : (
+                item.label
+              )}
+              {active && <span aria-hidden="true" className="absolute inset-x-2.5 -bottom-[13px] h-[3px] bg-red xl:inset-x-3" />}
             </Link>
           </li>
         );

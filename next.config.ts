@@ -40,6 +40,9 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
+  experimental: {
+    agentUpgrade: "security",
+  },
   images: {
     // Samo WebP: AVIF se na serveru kodira višestruko sporije (prvo otvaranje nove
     // fotografije), a dobitak u veličini je mali jer su fotografije već WebP.

@@ -64,8 +64,10 @@ Migracije su u `supabase/migrations/` i **moraju se pokrenuti ovim redoslijedom*
 | 2 | `20261023100100_security.sql` | RLS politike, funkcija za upite s ograničenjem učestalosti |
 | 3 | `20261023100200_storage_and_settings.sql` | bucket za fotografije, storage politike, početne postavke salona |
 | 4 | `20261023100300_admin_functions.sql` | atomsko spremanje i kopiranje vozila |
+| 5 | `20261102100000_privacy_retention.sql` | rokovi čuvanja osobnih podataka |
+| 6 | `20261202100000_olx_url.sql` | poveznica na OLX trgovinu u postavkama salona |
 
-**Opcija A — SQL Editor (najjednostavnije):** u Dashboardu otvorite **SQL Editor → New query**, zalijepite cijeli sadržaj datoteke 1 i kliknite **Run**. Ponovite za datoteke 2, 3 i 4.
+**Opcija A — SQL Editor (najjednostavnije):** u Dashboardu otvorite **SQL Editor → New query**, zalijepite cijeli sadržaj datoteke 1 i kliknite **Run**. Ponovite redom za ostale datoteke.
 
 **Opcija B — Supabase CLI:**
 
@@ -161,7 +163,24 @@ OpenNext službeno ne jamči rad na Windowsu. Zato:
 
 Za svakodnevni razvoj i dalje vrijedi `npm run dev` (Windows je u redu).
 
-### 4.4 Što se razlikuje od Vercela
+### 4.4 Pregledi grana (Cloudflare Worker Previews)
+
+Svaki push na granu koja nije `main` (npr. pull request) Cloudflare izgradi kao **pregled**: zasebnu verziju stranice na adresi `<grana>-autocentar-dea.<racun>.workers.dev`. Link se pojavi u komentaru na pull requestu. Produkcija se ne mijenja dok se grana ne spoji u `main`.
+
+Postavke pregleda su u `wrangler.jsonc` → blok `previews` (pregledi ne nasljeđuju produkcijske postavke). Pregled koristi **istu Supabase bazu** kao produkcija — izmjene vozila i upiti poslani iz pregleda su stvarni.
+
+**Jednokratna priprema** (nakon `npx wrangler login`):
+
+```bash
+npx wrangler r2 bucket create autocentar-dea-preview-cache
+npx wrangler preview base-config secret put SUPABASE_SECRET_KEY
+```
+
+Tajne iz `base-config` dobivaju samo pregledi napravljeni nakon postavljanja. Za već postojeći pregled: `npx wrangler preview secret put SUPABASE_SECRET_KEY --name <grana>`. Resend, Turnstile i CRON_SECRET namjerno se ne postavljaju — pregled ne šalje e-mailove, a cron uvijek radi samo na produkciji.
+
+Dashboard: Workers & Pages → autocentar-dea → Settings → Build → **Preview command** `npx wrangler preview`, a pod Branch control uključeno **Enable Preview Builds**.
+
+### 4.5 Što se razlikuje od Vercela
 
 - **Fotografije pri uploadu** ponovno kodira Cloudflare Images (`lib/image-processing.ts`) umjesto sharpa — isti rezultat: WebP, do 2400 px, bez EXIF/GPS podataka.
 - **`next/image`** smanjuje fotografije preko Cloudflare Images (binding `IMAGES`). Postoji besplatna mjesečna kvota; naplata ide po jedinstvenoj transformaciji.
