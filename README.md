@@ -163,7 +163,24 @@ OpenNext službeno ne jamči rad na Windowsu. Zato:
 
 Za svakodnevni razvoj i dalje vrijedi `npm run dev` (Windows je u redu).
 
-### 4.4 Što se razlikuje od Vercela
+### 4.4 Pregledi grana (Cloudflare Worker Previews)
+
+Svaki push na granu koja nije `main` (npr. pull request) Cloudflare izgradi kao **pregled**: zasebnu verziju stranice na adresi `<grana>-autocentar-dea.<racun>.workers.dev`. Link se pojavi u komentaru na pull requestu. Produkcija se ne mijenja dok se grana ne spoji u `main`.
+
+Postavke pregleda su u `wrangler.jsonc` → blok `previews` (pregledi ne nasljeđuju produkcijske postavke). Pregled koristi **istu Supabase bazu** kao produkcija — izmjene vozila i upiti poslani iz pregleda su stvarni.
+
+**Jednokratna priprema** (nakon `npx wrangler login`):
+
+```bash
+npx wrangler r2 bucket create autocentar-dea-preview-cache
+npx wrangler preview base-config secret put SUPABASE_SECRET_KEY
+```
+
+Tajne iz `base-config` dobivaju samo pregledi napravljeni nakon postavljanja. Za već postojeći pregled: `npx wrangler preview secret put SUPABASE_SECRET_KEY --name <grana>`. Resend, Turnstile i CRON_SECRET namjerno se ne postavljaju — pregled ne šalje e-mailove, a cron uvijek radi samo na produkciji.
+
+Dashboard: Workers & Pages → autocentar-dea → Settings → Build → **Preview command** `npx wrangler preview`, a pod Branch control uključeno **Enable Preview Builds**.
+
+### 4.5 Što se razlikuje od Vercela
 
 - **Fotografije pri uploadu** ponovno kodira Cloudflare Images (`lib/image-processing.ts`) umjesto sharpa — isti rezultat: WebP, do 2400 px, bez EXIF/GPS podataka.
 - **`next/image`** smanjuje fotografije preko Cloudflare Images (binding `IMAGES`). Postoji besplatna mjesečna kvota; naplata ide po jedinstvenoj transformaciji.
