@@ -25,7 +25,9 @@
   // Adresa *.workers.dev služi samo za testiranje prije spajanja domene.
   // Kad autocentardea.ba proradi, postavite na false (da Google ne vidi dvije iste stranice).
   "workers_dev": false,
-  "preview_urls": false,
+  // Pregledi grana (Worker Previews) dobivaju adresu na workers.dev — vidi blok "previews" ispod.
+  // Cloudflare im automatski dodaje X-Robots-Tag: noindex.
+  "preview_urls": true,
 
     // Produkcijska domena
   "routes": [
@@ -53,5 +55,31 @@
 
   "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "autocentar-dea" }],
 
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+
+  /**
+   * Pregledi grana (Cloudflare Worker Previews) — svaki push na granu koja nije `main`
+   * napravi zasebnu verziju stranice s vlastitom adresom, bez utjecaja na produkciju.
+   * Pregledi NE nasljeđuju produkcijske postavke: varijable i bindinge treba navesti ovdje.
+   * Tajne se postavljaju zasebno (README → „Pregledi grana“):
+   *   npx wrangler preview base-config secret put SUPABASE_SECRET_KEY
+   * Cron i domene (routes) uvijek ciljaju produkciju i ne smiju biti ovdje.
+   */
+  "previews": {
+    // Pregled se nikad ne indeksira
+    "vars": { "ALLOW_INDEXING": "false" },
+    "images": { "binding": "IMAGES" },
+    // Zaseban keš stranica, da pregled ne miješa keš s produkcijom.
+    // Stvara se jednom: npx wrangler r2 bucket create autocentar-dea-preview-cache
+    "r2_buckets": [{ "binding": "NEXT_INC_CACHE_R2_BUCKET", "bucket_name": "autocentar-dea-preview-cache" }],
+    // Svaki pregled automatski dobiva vlastite (prazne) Durable Objecte; klase i migracije ostaju gore
+    "durable_objects": {
+      "bindings": [
+        { "name": "NEXT_CACHE_DO_QUEUE", "class_name": "DOQueueHandler" },
+        { "name": "NEXT_TAG_CACHE_DO_SHARDED", "class_name": "DOShardedTagCache" }
+      ]
+    }
+    // WORKER_SELF_REFERENCE namjerno nije ovdje: iz pregleda bi pozivao produkcijski Worker.
+    // Posljedica: stranice u pregledu se ne osvježavaju same nakon 5 min (za pregled nebitno).
+  }
 }

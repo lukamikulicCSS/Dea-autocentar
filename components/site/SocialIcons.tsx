@@ -16,3 +16,14 @@ export function FacebookIcon({ className = "size-5" }: { className?: string }) {
     </svg>
   );
 }
+
+/** OLX: tekstualni znak „OLX” (široka ikona, iste visine kao ostale). */
+export function OlxIcon({ className = "h-5 w-auto" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 34 24" fill="currentColor" className={className} aria-hidden="true">
+      <text x="17" y="17.6" textAnchor="middle" fontFamily="Arial, Helvetica, sans-serif" fontWeight="900" fontSize="15" letterSpacing="-0.6">
+        OLX
+      </text>
+    </svg>
+  );
+}

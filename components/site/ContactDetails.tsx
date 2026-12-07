@@ -2,7 +2,7 @@ import { Clock, Mail, MapPin, MessageCircle, Navigation, Phone } from "lucide-re
 import { fullAddress, mapsHref, openingHours, viberHref, whatsappHref } from "@/lib/contact";
 import { phoneHref } from "@/lib/format";
 import type { SiteSettings } from "@/lib/types";
-import { FacebookIcon, InstagramIcon } from "./SocialIcons";
+import { FacebookIcon, InstagramIcon, OlxIcon } from "./SocialIcons";
 import { LocationMap } from "./LocationMap";
 
 /** Kontakt podaci — prikazuju se samo podaci upisani u postavkama. */
@@ -82,6 +82,11 @@ export function ContactDetails({ settings, tone = "dark" }: { settings: SiteSett
         {settings.facebook_url && (
           <a href={settings.facebook_url} target="_blank" rel="noopener noreferrer" className={`btn ${outline} px-3`} aria-label="Facebook">
             <FacebookIcon />
+          </a>
+        )}
+        {settings.olx_url && (
+          <a href={settings.olx_url} target="_blank" rel="noopener noreferrer" className={`btn ${outline} px-3`} aria-label="OLX trgovina" title="Naši oglasi na OLX.ba">
+            <OlxIcon />
           </a>
         )}
       </div>

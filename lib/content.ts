@@ -32,8 +32,9 @@ export const NAV_ITEMS = [
   { href: "/premium", label: "Premium vozila", short: "Premium", icon: "gem" },
   { href: "/u-dolasku", label: "Vozila u dolasku", short: "Dolazak", icon: "truck" },
   { href: "/o-nama", label: "O nama", short: "O nama", icon: "info" },
+  { href: "/kupovina-na-rate", label: "Kupovina na rate", short: "Na rate", icon: "wallet", compact: "Na rate" },
   { href: "/kontakt", label: "Kontakt", short: "Kontakt", icon: "phone" },
 ] as const;
 
-/** Mobilna donja navigacija — pet odredišta, "O nama" je u podnožju i zaglavlju. */
+/** Mobilna donja navigacija — pet odredišta; "O nama" i "Kupovina na rate" su u podnožju i zaglavlju. */
 export const MOBILE_NAV = ["/", "/vozila", "/premium", "/u-dolasku", "/kontakt"] as const;

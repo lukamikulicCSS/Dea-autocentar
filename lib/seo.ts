@@ -61,7 +61,7 @@ const ALL_DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Satur
 
 /** Podaci o salonu (AutoDealer) — samo provjereni podaci iz postavki. */
 export function dealerJsonLd(s: SiteSettings) {
-  const sameAs = [s.instagram_url, s.facebook_url].filter(Boolean);
+  const sameAs = [s.instagram_url, s.facebook_url, s.olx_url].filter(Boolean);
   return {
     "@context": "https://schema.org",
     "@type": "AutoDealer",

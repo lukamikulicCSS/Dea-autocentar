@@ -77,6 +77,7 @@ export type SiteSettings = {
   opening_hours: string | null;
   instagram_url: string | null;
   facebook_url: string | null;
+  olx_url: string | null;
   viber_number: string | null;
   whatsapp_number: string | null;
   maps_url: string | null;
