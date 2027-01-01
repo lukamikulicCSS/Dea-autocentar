@@ -9,6 +9,7 @@
  */
 // @ts-ignore — nastaje pri buildu (npm run preview / deploy)
 import { default as handler } from "./.open-next/worker.js";
+import { IMAGE_QUALITY, IMAGE_WIDTHS, variantKey } from "./lib/image-variants";
 
 type Env = { CRON_SECRET?: string } & Record<string, unknown>;
 type Ctx = { waitUntil(promise: Promise<unknown>): void; passThroughOnException(): void };
@@ -17,7 +18,8 @@ type Ctx = { waitUntil(promise: Promise<unknown>): void; passThroughOnException(
  * Fotografije vozila — originali su u Cloudflare R2 (VEHICLE_IMAGES_BUCKET), ne u Supabaseu.
  *
  *  - /slike/<putanja>                         → original iz R2,
- *  - /_next/image?url=/slike/<putanja>&w=&q=  → smanjena WebP verzija (Cloudflare Images).
+ *  - /_next/image?url=/slike/<putanja>&w=&q=  → smanjena WebP verzija. Napravi se jednom
+ *    (Cloudflare Images) i trajno spremi u R2, pa se svaka kopija plaća samo jednom.
  *
  * R2 nema naplatu prometa, a rezultat se kešira u Cloudflareu na godinu dana (putanje su
  * nepromjenjive — UUID). Supabase se koristi samo jednom po fotografiji: ako datoteke još
@@ -29,16 +31,15 @@ const IMAGE_PREFIX = "/slike/";
 const LEGACY_SUPABASE_PREFIX = "/storage/v1/object/public/vehicle-images/";
 const STORAGE_PATH_RE = /^vehicles\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.webp$/;
 const IMMUTABLE = "public, max-age=31536000, immutable";
-// Moraju odgovarati next.config.ts → images (deviceSizes + imageSizes, qualities).
-// Druge vrijednosti se odbijaju, da nitko ne može puniti keš i trošiti transformacije.
-const WIDTHS = [320, 640, 1280, 1920];
 // Širine iz ranije verzije stranice (otvorene kartice, spremljene poveznice): šalje se prva
 // veća dopuštena širina, pa se slika prikaže, a ne nastaje dodatna transformacija.
 const OLD_WIDTHS = new Set([88, 160, 256, 384, 828, 1080, 1600]);
-const ALLOWED_QUALITIES = new Set([75]);
 
 type R2ObjectLike = { body: ReadableStream<Uint8Array>; httpEtag: string };
-type R2BucketLike = { get(key: string): Promise<R2ObjectLike | null> };
+type R2BucketLike = {
+  get(key: string): Promise<R2ObjectLike | null>;
+  put(key: string, value: ArrayBuffer, options?: { httpMetadata?: { contentType?: string; cacheControl?: string } }): Promise<unknown>;
+};
 type ImagesBinding = {
   input(stream: ReadableStream<Uint8Array>): {
     transform(options: { width?: number; fit?: "scale-down" }): ReturnType<ImagesBinding["input"]>;
@@ -109,9 +110,10 @@ async function vehicleImage(request: Request, env: Env, ctx: Ctx): Promise<Respo
   const key = storageKey(url.searchParams.get("url") ?? "");
   if (!key) return null; // nije fotografija vozila (logo, statične slike…) → Next.js
   const requested = Number(url.searchParams.get("w"));
-  const w = OLD_WIDTHS.has(requested) ? WIDTHS.find((x) => x >= requested)! : requested;
+  const w = OLD_WIDTHS.has(requested) ? IMAGE_WIDTHS.find((x) => x >= requested)! : requested;
   const q = Number(url.searchParams.get("q"));
-  if (!WIDTHS.includes(w) || !ALLOWED_QUALITIES.has(q)) return new Response("Bad request", { status: 400 });
+  // Druge vrijednosti se odbijaju, da nitko ne može puniti keš i trošiti transformacije
+  if (!IMAGE_WIDTHS.includes(w) || q !== IMAGE_QUALITY) return new Response("Bad request", { status: 400 });
 
   const cacheKey = new Request(`${url.origin}${IMAGE_PATH}?url=${encodeURIComponent(IMAGE_PREFIX + key)}&w=${w}&q=${q}`, {
     method: "GET",
@@ -123,22 +125,47 @@ async function vehicleImage(request: Request, env: Env, ctx: Ctx): Promise<Respo
     return res;
   }
 
-  const src = await original(key, url.origin, env, ctx);
-  if (src.status !== 200 || !src.body) return new Response("Not found", { status: 404 });
+  // Kopija koja je već jednom napravljena: iz R2, bez nove (naplative) transformacije
+  const bucket = env.VEHICLE_IMAGES_BUCKET as R2BucketLike | undefined;
+  const copyKey = variantKey(key, w);
+  const copy = bucket ? await bucket.get(copyKey) : null;
+  if (copy) {
+    const res = finish(new Response(copy.body, { headers: { "Content-Type": "image/webp" } }), cacheKey, ctx, cache);
+    res.headers.set("X-Image-Cache", "R2");
+    return res;
+  }
 
-  const images = env.IMAGES as ImagesBinding | undefined;
-  if (!images) return finish(src, cacheKey, ctx, cache); // bez bindinga: original
-  const result = await images
-    .input(src.body)
-    .transform({ width: w, fit: "scale-down" })
-    .output({ format: "image/webp", quality: q });
-  const out = result.response();
-  return finish(
-    new Response(out.body, { status: 200, headers: { "Content-Type": "image/webp" } }),
-    cacheKey,
-    ctx,
-    cache,
-  );
+  const src = await original(key, url.origin, env, ctx);
+  if (src.status !== 200) return new Response("Not found", { status: 404 });
+  const bytes = await src.arrayBuffer();
+
+  let data: ArrayBuffer;
+  try {
+    const images = env.IMAGES as ImagesBinding | undefined;
+    if (!images) throw new Error("IMAGES binding nije podešen");
+    const result = await images
+      .input(new Blob([bytes]).stream())
+      .transform({ width: w, fit: "scale-down" })
+      .output({ format: "image/webp", quality: q });
+    const resized = result.response();
+    if (!resized.ok) throw new Error(`Cloudflare Images: ${resized.status}`);
+    data = await resized.arrayBuffer();
+  } catch (e) {
+    // Smanjivanje trenutno ne radi: bolje veća slika nego nikakva. Ne sprema se, pa se kasnije pokuša ponovno.
+    console.error("[slike] Smanjivanje nije uspjelo, šaljem original:", key, w, e);
+    return new Response(bytes, {
+      headers: { "Content-Type": "image/webp", "Cache-Control": "public, max-age=60", "X-Image-Cache": "ORIGINAL" },
+    });
+  }
+
+  if (bucket) {
+    ctx.waitUntil(
+      bucket
+        .put(copyKey, data, { httpMetadata: { contentType: "image/webp", cacheControl: IMMUTABLE } })
+        .catch((e) => console.error("[slike] Kopija nije spremljena u R2:", copyKey, e)),
+    );
+  }
+  return finish(new Response(data, { headers: { "Content-Type": "image/webp" } }), cacheKey, ctx, cache);
 }
 
 export default {

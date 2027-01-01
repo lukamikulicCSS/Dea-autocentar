@@ -1,6 +1,7 @@
 import "server-only";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { allImageKeys } from "@/lib/image-variants";
 import { VEHICLE_BUCKET } from "@/lib/images";
 
 /** Minimalni opis R2 bindinga koji koristimo (bez ovisnosti o generiranim tipovima). */
@@ -21,7 +22,7 @@ export type R2BucketLike = {
 
 export const IMMUTABLE = "public, max-age=31536000, immutable";
 
-/** R2 bucket s originalima fotografija vozila (wrangler.jsonc → r2_buckets → VEHICLE_IMAGES_BUCKET). */
+/** R2 bucket s fotografijama vozila (wrangler.jsonc → r2_buckets → VEHICLE_IMAGES_BUCKET). */
 export async function vehicleImagesBucket(): Promise<R2BucketLike> {
   const { env } = await getCloudflareContext({ async: true });
   const bucket = (env as unknown as { VEHICLE_IMAGES_BUCKET?: R2BucketLike }).VEHICLE_IMAGES_BUCKET;
@@ -35,14 +36,15 @@ export async function putVehicleImage(storagePath: string, data: Uint8Array): Pr
 }
 
 /**
- * Briše datoteke iz R2 i iz starog Supabase bucketa (fotografije prenesene prije
- * prelaska na R2 mogu još postojati ondje). Greške se samo zapisuju u log.
+ * Briše fotografije iz R2 (original i sve smanjene kopije) i iz starog Supabase bucketa
+ * (fotografije prenesene prije prelaska na R2 mogu još postojati ondje).
+ * Greške se samo zapisuju u log.
  */
 export async function removeVehicleImages(supabase: SupabaseClient, paths: string[]): Promise<void> {
   if (!paths.length) return;
   try {
     const bucket = await vehicleImagesBucket();
-    await bucket.delete(paths);
+    await bucket.delete(paths.flatMap(allImageKeys));
   } catch (e) {
     console.error("[slike] Datoteke nisu obrisane iz R2:", paths.length, e);
   }
