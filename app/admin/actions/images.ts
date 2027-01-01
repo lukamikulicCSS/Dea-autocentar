@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { assertAdmin } from "@/lib/auth";
 import { actionError, friendlyDbError, type ActionResult } from "@/lib/db-errors";
-import { VEHICLE_BUCKET } from "@/lib/images";
+import { removeVehicleImages } from "@/lib/image-storage";
 import { revalidatePublicSite } from "@/lib/revalidate";
 import { uuidSchema } from "@/lib/vehicles/schema";
 
@@ -50,8 +50,7 @@ export async function deleteImage(imageId: string): Promise<ActionResult> {
     if (error) return { ok: false, message: friendlyDbError(error, "Brisanje slike nije uspjelo.") };
     const path = data?.[0]?.storage_path as string | undefined;
     if (!path) return { ok: false, message: "Slika nije pronađena. Osvježite stranicu." };
-    const { error: storageError } = await supabase.storage.from(VEHICLE_BUCKET).remove([path]);
-    if (storageError) console.error("[slike] Datoteka nije obrisana iz storagea");
+    await removeVehicleImages(supabase, [path]);
     revalidatePublicSite();
     return { ok: true, message: "Slika je obrisana." };
   } catch (e) {

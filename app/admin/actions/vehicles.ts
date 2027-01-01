@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { assertAdmin } from "@/lib/auth";
 import { actionError, friendlyDbError, type ActionResult } from "@/lib/db-errors";
-import { VEHICLE_BUCKET } from "@/lib/images";
+import { removeVehicleImages } from "@/lib/image-storage";
 import { revalidatePublicSite } from "@/lib/revalidate";
 import { CATEGORIES, VEHICLE_STATUSES, isOneOf } from "@/lib/vehicles/constants";
 import { formDataToVehicleInput, quickUpdateSchema, uuidSchema, vehicleFormSchema } from "@/lib/vehicles/schema";
@@ -133,10 +133,7 @@ export async function deleteVehicle(id: string, confirmation: string): Promise<A
 
     // Zapisi su obrisani; datoteke su jedinstvene po slici (UUID) pa ih nitko drugi ne koristi.
     const paths = (images ?? []).map((i) => i.storage_path as string);
-    if (paths.length) {
-      const { error: storageError } = await supabase.storage.from(VEHICLE_BUCKET).remove(paths);
-      if (storageError) console.error("[vozila] Datoteke nisu obrisane iz storagea:", paths.length);
-    }
+    await removeVehicleImages(supabase, paths);
     revalidatePublicSite();
   } catch (e) {
     return { ok: false, message: actionError(e) };

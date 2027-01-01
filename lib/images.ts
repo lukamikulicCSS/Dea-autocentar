@@ -1,13 +1,34 @@
 export const VEHICLE_BUCKET = "vehicle-images";
 
+/**
+ * Fotografije vozila poslužuju se s vlastite domene (/slike/…) iz Cloudflare R2.
+ * R2 nema naplatu prometa (egress), za razliku od Supabase Storagea.
+ */
+export const VEHICLE_IMAGE_PREFIX = "/slike/";
+
 /** Najveća veličina jedne fotografije koju server prima (nakon smanjivanja u pregledniku). */
 export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 /** Najveća dimenzija spremljene fotografije (dulja stranica). */
 export const MAX_IMAGE_EDGE = 2400;
 export const MAX_IMAGES_PER_VEHICLE = 40;
 
-/** Javni URL fotografije iz javnog bucketa (samo čitanje). */
+/** Putanja spremljene fotografije: vehicles/<uuid vozila>/<uuid slike>.webp */
+const STORAGE_PATH_RE = /^vehicles\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.webp$/;
+
+export function isVehicleStoragePath(path: string): boolean {
+  return STORAGE_PATH_RE.test(path);
+}
+
+/** Relativni URL fotografije na vlastitoj domeni (za next/image i poveznice). */
 export function vehicleImageUrl(storagePath: string): string {
+  return `${VEHICLE_IMAGE_PREFIX}${storagePath.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+/**
+ * Stari javni URL u Supabase Storageu. Koristi se samo za jednokratno prebacivanje
+ * postojećih fotografija u R2 (app/slike/[...path]/route.ts).
+ */
+export function legacySupabaseImageUrl(storagePath: string): string {
   const base = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/+$/, "");
   return `${base}/storage/v1/object/public/${VEHICLE_BUCKET}/${storagePath
     .split("/")

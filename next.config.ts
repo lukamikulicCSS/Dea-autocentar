@@ -47,8 +47,10 @@ const nextConfig: NextConfig = {
     // Samo WebP: AVIF se na serveru kodira višestruko sporije (prvo otvaranje nove
     // fotografije), a dobitak u veličini je mali jer su fotografije već WebP.
     formats: ["image/webp"],
-    deviceSizes: [384, 640, 828, 1080, 1280, 1600, 1920],
-    imageSizes: [88, 160, 256, 384],
+    // Najviše 4 veličine po fotografiji: Cloudflare naplaćuje svaku kombinaciju
+    // fotografija + širina jednom mjesečno (5.000 uključeno).
+    deviceSizes: [640, 1280, 1920],
+    imageSizes: [320],
     qualities: [75],
     // Lokalni Supabase (127.0.0.1) radi samo u razvoju
     dangerouslyAllowLocalIP: process.env.NODE_ENV === "development",

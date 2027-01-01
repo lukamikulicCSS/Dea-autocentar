@@ -1,6 +1,6 @@
 /**
  * Ulaz Workera: koristi OpenNext fetch handler (cijela Next.js aplikacija) i dodaje:
- *  1. keš smanjenih fotografija vozila (/_next/image) u Cloudflareu — vidi cachedImage(),
+ *  1. fotografije vozila iz Cloudflare R2 + smanjivanje i keš u Cloudflareu — vidi vehicleImage(),
  *  2. dnevni cron koji briše istekle podatke iz upita (rokovi u lib/legal.ts).
  *     Cron poziva postojeću rutu /api/cron/ciscenje-podataka, pa logika ostaje na jednom mjestu.
  *
@@ -14,68 +14,144 @@ type Env = { CRON_SECRET?: string } & Record<string, unknown>;
 type Ctx = { waitUntil(promise: Promise<unknown>): void; passThroughOnException(): void };
 
 /**
- * Keš smanjenih fotografija vozila.
+ * Fotografije vozila — originali su u Cloudflare R2 (VEHICLE_IMAGES_BUCKET), ne u Supabaseu.
  *
- * Bez ovoga OpenNext za svaki prikaz fotografije ponovno preuzima ORIGINAL iz Supabase
- * Storagea (do 2400 px) i ponovno ga smanjuje — i za sličicu od 88 px. To troši Supabase
- * „Cached Egress” (Free plan: 5 GB mjesečno).
+ *  - /slike/<putanja>                         → original iz R2,
+ *  - /_next/image?url=/slike/<putanja>&w=&q=  → smanjena WebP verzija (Cloudflare Images).
  *
- * Fotografije vozila spremaju se pod nepromjenjivim putanjama (UUID), pa je gotov rezultat
- * za istu adresu i širinu uvijek isti: sprema se u Cloudflare keš na godinu dana, a
- * preglednik ga dobiva s oznakom „immutable”. Kvaliteta je ista — keš čuva točno ono što
- * bi Next.js ionako vratio. Keš vrijedi po Cloudflareovom podatkovnom centru, pa se svaka
- * veličina iz Supabasea preuzme otprilike jednom po centru, a ne kod svakog prikaza.
+ * R2 nema naplatu prometa, a rezultat se kešira u Cloudflareu na godinu dana (putanje su
+ * nepromjenjive — UUID). Supabase se koristi samo jednom po fotografiji: ako datoteke još
+ * nema u R2, Next.js ruta app/slike/[...path]/route.ts preuzme je iz starog Supabase
+ * bucketa i spremi u R2.
  */
 const IMAGE_PATH = "/_next/image";
-const VEHICLE_IMAGES = "/storage/v1/object/public/vehicle-images/";
-const ONE_YEAR = 31536000;
+const IMAGE_PREFIX = "/slike/";
+const LEGACY_SUPABASE_PREFIX = "/storage/v1/object/public/vehicle-images/";
+const STORAGE_PATH_RE = /^vehicles\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.webp$/;
+const IMMUTABLE = "public, max-age=31536000, immutable";
+// Moraju odgovarati next.config.ts → images (deviceSizes + imageSizes, qualities).
+// Druge vrijednosti se odbijaju, da nitko ne može puniti keš i trošiti transformacije.
+const WIDTHS = [320, 640, 1280, 1920];
+// Širine iz ranije verzije stranice (otvorene kartice, spremljene poveznice): šalje se prva
+// veća dopuštena širina, pa se slika prikaže, a ne nastaje dodatna transformacija.
+const OLD_WIDTHS = new Set([88, 160, 256, 384, 828, 1080, 1600]);
+const ALLOWED_QUALITIES = new Set([75]);
 
-async function cachedImage(request: Request, env: Env, ctx: Ctx): Promise<Response> {
-  const url = new URL(request.url);
-  const src = url.searchParams.get("url") ?? "";
-  const w = url.searchParams.get("w") ?? "";
-  const q = url.searchParams.get("q") ?? "";
+type R2ObjectLike = { body: ReadableStream<Uint8Array>; httpEtag: string };
+type R2BucketLike = { get(key: string): Promise<R2ObjectLike | null> };
+type ImagesBinding = {
+  input(stream: ReadableStream<Uint8Array>): {
+    transform(options: { width?: number; fit?: "scale-down" }): ReturnType<ImagesBinding["input"]>;
+    output(options: { format: "image/webp"; quality?: number }): Promise<{ response(): Response }>;
+  };
+};
 
-  // Samo fotografije vozila iz Supabasea; sve ostalo ide uobičajenim putem
-  if (!src.includes(VEHICLE_IMAGES) || !/^\d{1,4}$/.test(w) || !/^\d{1,3}$/.test(q)) {
-    return handler.fetch(request, env, ctx);
+/** Putanja u bucketu iz /slike/… adrese ili stare Supabase adrese; null ako nije fotografija vozila. */
+function storageKey(src: string): string | null {
+  let path: string;
+  try {
+    path = new URL(src, "https://x").pathname;
+  } catch {
+    return null;
   }
+  let rest: string | null = null;
+  if (path.startsWith(IMAGE_PREFIX)) rest = path.slice(IMAGE_PREFIX.length);
+  else if (path.startsWith(LEGACY_SUPABASE_PREFIX)) rest = path.slice(LEGACY_SUPABASE_PREFIX.length);
+  if (rest === null) return null;
+  try {
+    rest = decodeURIComponent(rest);
+  } catch {
+    return null;
+  }
+  return STORAGE_PATH_RE.test(rest) ? rest : null;
+}
 
-  // Ključ samo s parametrima koji određuju rezultat (izlaz je uvijek WebP)
-  const key = new Request(`${url.origin}${IMAGE_PATH}?url=${encodeURIComponent(src)}&w=${w}&q=${q}`, { method: "GET" });
+/** Original iz R2; ako ga još nema, Next.js ruta ga prebaci iz Supabasea (jednom). */
+async function original(key: string, origin: string, env: Env, ctx: Ctx): Promise<Response> {
+  const bucket = env.VEHICLE_IMAGES_BUCKET as R2BucketLike | undefined;
+  const stored = bucket ? await bucket.get(key) : null;
+  if (stored) {
+    return new Response(stored.body, {
+      headers: { "Content-Type": "image/webp", "Cache-Control": IMMUTABLE, ETag: stored.httpEtag },
+    });
+  }
+  return handler.fetch(new Request(`${origin}${IMAGE_PREFIX}${key}`), env, ctx);
+}
+
+function finish(res: Response, cacheKey: Request, ctx: Ctx, cache: Cache): Response {
+  if (res.status !== 200) return res;
+  const out = new Response(res.body, res);
+  out.headers.set("Cache-Control", IMMUTABLE);
+  out.headers.set("X-Content-Type-Options", "nosniff");
+  out.headers.delete("Vary");
+  out.headers.delete("Set-Cookie");
+  ctx.waitUntil(cache.put(cacheKey, out.clone()).catch(() => {}));
+  out.headers.set("X-Image-Cache", "MISS");
+  return out;
+}
+
+async function vehicleImage(request: Request, env: Env, ctx: Ctx): Promise<Response | null> {
+  const url = new URL(request.url);
   // @ts-ignore — Cloudflare Workers Cache API
   const cache: Cache = caches.default;
 
-  const hit = await cache.match(key);
+  // 1) Original: /slike/vehicles/<id>/<id>.webp
+  if (url.pathname.startsWith(IMAGE_PREFIX)) {
+    const key = storageKey(url.pathname);
+    if (!key) return new Response("Not found", { status: 404 });
+    const cacheKey = new Request(`${url.origin}${IMAGE_PREFIX}${key}`, { method: "GET" });
+    const hit = await cache.match(cacheKey);
+    if (hit) return hit;
+    return finish(await original(key, url.origin, env, ctx), cacheKey, ctx, cache);
+  }
+
+  // 2) Smanjena verzija: /_next/image?url=/slike/…&w=…&q=…
+  const key = storageKey(url.searchParams.get("url") ?? "");
+  if (!key) return null; // nije fotografija vozila (logo, statične slike…) → Next.js
+  const requested = Number(url.searchParams.get("w"));
+  const w = OLD_WIDTHS.has(requested) ? WIDTHS.find((x) => x >= requested)! : requested;
+  const q = Number(url.searchParams.get("q"));
+  if (!WIDTHS.includes(w) || !ALLOWED_QUALITIES.has(q)) return new Response("Bad request", { status: 400 });
+
+  const cacheKey = new Request(`${url.origin}${IMAGE_PATH}?url=${encodeURIComponent(IMAGE_PREFIX + key)}&w=${w}&q=${q}`, {
+    method: "GET",
+  });
+  const hit = await cache.match(cacheKey);
   if (hit) {
     const res = new Response(hit.body, hit);
     res.headers.set("X-Image-Cache", "HIT");
     return res;
   }
 
-  const fresh: Response = await handler.fetch(request, env, ctx);
-  const type = fresh.headers.get("content-type") ?? "";
-  if (fresh.status !== 200 || !type.startsWith("image/")) return fresh;
+  const src = await original(key, url.origin, env, ctx);
+  if (src.status !== 200 || !src.body) return new Response("Not found", { status: 404 });
 
-  const res = new Response(fresh.body, fresh);
-  res.headers.set("Cache-Control", `public, max-age=${ONE_YEAR}, immutable`);
-  // Ista slika za sve preglednike (samo WebP) i bez kolačića — inače je keš ne bi spremio
-  res.headers.delete("Vary");
-  res.headers.delete("Set-Cookie");
-  ctx.waitUntil(cache.put(key, res.clone()).catch(() => {}));
-  res.headers.set("X-Image-Cache", "MISS");
-  return res;
+  const images = env.IMAGES as ImagesBinding | undefined;
+  if (!images) return finish(src, cacheKey, ctx, cache); // bez bindinga: original
+  const result = await images
+    .input(src.body)
+    .transform({ width: w, fit: "scale-down" })
+    .output({ format: "image/webp", quality: q });
+  const out = result.response();
+  return finish(
+    new Response(out.body, { status: 200, headers: { "Content-Type": "image/webp" } }),
+    cacheKey,
+    ctx,
+    cache,
+  );
 }
 
 export default {
   async fetch(request: Request, env: Env, ctx: Ctx): Promise<Response> {
-    if (request.method === "GET" && new URL(request.url).pathname === IMAGE_PATH) {
+    const { pathname } = new URL(request.url);
+    if (request.method === "GET" && (pathname === IMAGE_PATH || pathname.startsWith(IMAGE_PREFIX))) {
       try {
-        return await cachedImage(request, env, ctx);
+        const res = await vehicleImage(request, env, ctx);
+        if (res) return res;
       } catch (e) {
-        // Keš nikad ne smije srušiti prikaz fotografije
-        console.error("[slike] Keš nije uspio:", e);
-        return handler.fetch(request, env, ctx);
+        // Greška u obradi nikad ne smije srušiti stranicu
+        console.error("[slike] Obrada nije uspjela:", e);
+        return new Response("Image error", { status: 502 });
       }
     }
     return handler.fetch(request, env, ctx);

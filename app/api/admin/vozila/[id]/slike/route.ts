@@ -3,7 +3,8 @@ import { NextResponse } from "next/server";
 import { assertAdmin, UnauthorizedError } from "@/lib/auth";
 import { friendlyDbError } from "@/lib/db-errors";
 import { ImageProcessingError, reencodeToWebp } from "@/lib/image-processing";
-import { MAX_UPLOAD_BYTES, VEHICLE_BUCKET, sniffImageType } from "@/lib/images";
+import { putVehicleImage, removeVehicleImages } from "@/lib/image-storage";
+import { MAX_UPLOAD_BYTES, sniffImageType } from "@/lib/images";
 import { revalidatePublicSite } from "@/lib/revalidate";
 import { uuidSchema } from "@/lib/vehicles/schema";
 
@@ -18,7 +19,7 @@ function fail(message: string, status: number) {
  * Upload jedne fotografije vozila.
  * 1. provjera administratora (server), 2. ograničenje veličine, 3. provjera potpisa datoteke
  * (ne vjerujemo MIME tipu ni imenu), 4. dekodiranje i ponovno kodiranje u WebP preko
- * Cloudflare Images (uklanja EXIF/GPS i odbija oštećene ili zlonamjerne datoteke), 5. nasumična putanja,
+ * Cloudflare Images (uklanja EXIF/GPS i odbija oštećene ili zlonamjerne datoteke), 5. nasumična putanja, spremanje u Cloudflare R2,
  * 6. zapis u bazu; ako zapis ne uspije, datoteka se briše.
  */
 export async function POST(request: Request, ctx: RouteContext<"/api/admin/vozila/[id]/slike">) {
@@ -74,12 +75,13 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/vozil
 
   const imageId = randomUUID();
   const storagePath = `vehicles/${id}/${imageId}.webp`;
-  const { error: upErr } = await admin.supabase.storage.from(VEHICLE_BUCKET).upload(storagePath, output, {
-    contentType: "image/webp",
-    cacheControl: "31536000",
-    upsert: false,
-  });
-  if (upErr) return fail("Spremanje fotografije nije uspjelo. Pokušajte ponovno.", 502);
+  try {
+    // Original se sprema u Cloudflare R2 (bez naplate prometa), ne u Supabase Storage
+    await putVehicleImage(storagePath, output);
+  } catch (e) {
+    console.error("[upload] Spremanje u R2 nije uspjelo:", e);
+    return fail("Spremanje fotografije nije uspjelo. Pokušajte ponovno.", 502);
+  }
 
   const { data: row, error: dbErr } = await admin.supabase
     .from("vehicle_images")
@@ -89,7 +91,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/vozil
 
   if (dbErr || !row) {
     // Kompenzacija: ne ostavljamo napuštenu datoteku u storageu
-    await admin.supabase.storage.from(VEHICLE_BUCKET).remove([storagePath]);
+    await removeVehicleImages(admin.supabase, [storagePath]);
     return fail(friendlyDbError(dbErr, "Spremanje fotografije nije uspjelo."), dbErr?.code === "P0001" ? 409 : 500);
   }
 

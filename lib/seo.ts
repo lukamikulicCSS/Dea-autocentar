@@ -122,7 +122,7 @@ export function breadcrumbJsonLd(items: { name: string; path: string }[]) {
  */
 export function vehicleJsonLd(v: VehicleDetail, s: SiteSettings) {
   const url = absoluteUrl(`/vozila/${v.slug}`);
-  const images = v.vehicle_images.map((i) => vehicleImageUrl(i.storage_path));
+  const images = v.vehicle_images.map((i) => absoluteUrl(vehicleImageUrl(i.storage_path)));
   const hasOffer =
     (v.status === "available" || v.status === "coming_soon") && !v.price_on_request && v.price_amount !== null;
 
